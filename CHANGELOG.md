@@ -4,6 +4,8 @@ User-visible changes to Owlet. Versions match `MARKETING_VERSION` in `project.ym
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-23
+
 ### Fixed
 - The floating panel reserves space beneath the translation so its action buttons no longer cover the last lines. The translation panel uses sharp scrolling edges, and copying from its regular result uses text selection.
 

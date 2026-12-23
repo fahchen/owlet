@@ -86,10 +86,16 @@ struct PanelControllerTests {
     func successWritesOnce() async {
         let (panel, writes) = makePanel()
         panel.processSelection(replace: true)
-        await settle()
+        for _ in 0..<100 where panel.selection != nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         #expect(writes.texts == ["T:Hello"])
         #expect(panel.selection == nil)
         panel.replace(with: "again")
+        for _ in 0..<100 where panel.writebackRefusal == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(panel.writebackRefusal == .unwritten)
         #expect(writes.texts == ["T:Hello"])
     }
 
@@ -97,7 +103,9 @@ struct PanelControllerTests {
     func plainTranslateDoesNotWrite() async {
         let (panel, writes) = makePanel()
         panel.processSelection()
-        await settle()
+        for _ in 0..<100 where !panel.expanded {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         #expect(writes.texts.isEmpty)
         #expect(panel.expanded)
         panel.close()

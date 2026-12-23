@@ -462,10 +462,15 @@ final class LookupTransport: Sendable {
             $0(.success(Selection(text: "Hello", element: AXUIElementCreateSystemWide(), app: nil, range: nil)))
         }
         panel.processSelection()
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<100 where !panel.expanded {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(panel.expanded)
 
         lookups.lookUp(bank, at: nil, in: nil)
-        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<100 where transport.count == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         panel.run(.cancel)
         #expect(lookups.mode == nil)
         #expect(window.closes == 0)

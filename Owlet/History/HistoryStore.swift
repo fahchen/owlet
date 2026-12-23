@@ -24,11 +24,11 @@ final class HistoryStore {
     @discardableResult
     func record(
         operation: Operation, source: String, result: String, language: String,
-        sourceImage: Data? = nil, at createdAt: Date = Date()
+        sourceImage: Data? = nil, sourceLanguage: String? = nil, at createdAt: Date = Date()
     ) throws -> HistoryRecord {
         let record = HistoryRecord(
             operation: operation, source: source, result: result, language: language,
-            createdAt: createdAt, sourceImage: sourceImage)
+            createdAt: createdAt, sourceImage: sourceImage, sourceLanguage: sourceLanguage)
         context.insert(record)
         try context.save()
         lastError = nil

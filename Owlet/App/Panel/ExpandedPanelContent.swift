@@ -24,9 +24,26 @@ struct ExpandedPanelContent: View {
     @AppStorage(SettingsStore.displayModeKey) private var displayMode =
         TranslationDisplayMode.sectioned
     @State private var confirmation = CopyConfirmation()
+    @State private var editingResult: Int?
+
+    private var sourceOrigin: LookupOrigin? { model.finishedTranslationSource }
+    private var editingSource: Bool { editingResult == model.operationID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if showsSource, let sourceOrigin {
+                HStack(spacing: 8) {
+                    SourceSpeechButton(text: model.input, language: sourceOrigin.language)
+                        .id(model.operationID)
+                    if !editingSource {
+                        CardButton(title: L10n.shared.string("Edit Source"), symbol: "pencil") {
+                            editingResult = model.operationID
+                            if model.sourceThumbnail == nil { sourceFocused = true }
+                        }
+                    }
+                }
+                .padding(.bottom, 8)
+            }
             if showsSource && !showsAlignedPairs {
                 // The screenshot sits beside the source it was read from, above the rule.
                 sourceWithScreenshot.padding(.bottom, 12)
@@ -76,21 +93,39 @@ struct ExpandedPanelContent: View {
             }
         } else if let screenshot = model.sourceThumbnail {
             ZStack(alignment: .topTrailing) {
-                if !screenshotZoomed {
-                    WrappingSourceEditor(
-                        text: $model.input,
-                        clearArea: CGSize(
-                            width: ScreenshotThumbnail.width(of: screenshot) + 16,
-                            height: ScreenshotThumbnail.height)
-                    )
-                    .transition(.opacity)
+                if !screenshotZoomed || editingSource {
+                    let clearArea = CGSize(
+                        width: ScreenshotThumbnail.width(of: screenshot) + 16,
+                        height: ScreenshotThumbnail.height)
+                    if screenshotZoomed {
+                        VStack(alignment: .leading, spacing: 12) {
+                            thumbnail(screenshot)
+                            sourceEditor
+                        }
+                    } else {
+                        if let sourceOrigin, !editingSource {
+                            readingSource(sourceOrigin, clearArea: clearArea)
+                        } else {
+                            WrappingSourceEditor(text: $model.input, clearArea: clearArea)
+                        }
+                        thumbnail(screenshot)
+                    }
+                } else {
+                    thumbnail(screenshot)
                 }
-                thumbnail(screenshot)
             }
             .animation(zoomAnimation, value: screenshotZoomed)
+        } else if let sourceOrigin, !editingSource {
+            readingSource(sourceOrigin)
         } else {
             sourceEditor
         }
+    }
+
+    private func readingSource(_ origin: LookupOrigin, clearArea: CGSize = .zero) -> some View {
+        LookupText(
+            text: model.input, size: PanelMetrics.sourceTextSize,
+            label: L10n.shared.string("Source"), origin: origin, clearArea: clearArea)
     }
 
     /// The pairs carry the source themselves, so the thumbnail sits at their top trailing edge, and a
@@ -126,13 +161,14 @@ struct ExpandedPanelContent: View {
             .font(.system(size: PanelMetrics.sourceTextSize))
             .fontWeight(PanelMetrics.sourceWeight)
             .lineSpacing(2)
+            .focused($sourceFocused)
     }
 
     /// A grouped display folds the source field away, because the pairs carry the source themselves;
     /// that holds while the reply is arriving too, so Sentence by Sentence shows the source once and the
     /// pairs are not pushed below a source field the finished result would not have.
     private var showsAlignedPairs: Bool {
-        showsSource && displayMode == .aligned && !model.displayPairs.isEmpty
+        showsSource && !editingSource && displayMode == .aligned && !model.displayPairs.isEmpty
     }
 
     private var hasResultSection: Bool {
@@ -150,9 +186,11 @@ struct ExpandedPanelContent: View {
                         segments: model.segments, sourceSize: PanelMetrics.sourceTextSize,
                         targetSize: PanelMetrics.textSize,
                         lineSpacing: 4, pairSpacing: 12,
-                        sourceOrigin: lookupOrigin.map {
-                            LookupOrigin(language: model.languages?.source, definitionLanguage: $0.definitionLanguage)
-                        },
+                        sourceOrigin: sourceOrigin
+                            ?? lookupOrigin.map {
+                                LookupOrigin(
+                                    language: model.languages?.source, definitionLanguage: $0.definitionLanguage)
+                            },
                         targetOrigin: lookupOrigin)
                 } else {
                     // Beside learning the result is justified, as the main window's result is.

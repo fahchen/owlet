@@ -413,9 +413,10 @@ final class LookupTransport: Sendable {
         let before = spoken.stops
         presenter.lookUp(b, at: nil, in: nil)
         #expect(spoken.stops == before + 1)
+        presenter.speak("river", language: "en")
         presenter.close()
         #expect(spoken.stops == before + 2)
-        #expect(spoken.said == ["bank"])
+        #expect(spoken.said == ["bank", "river"])
     }
 }
 
@@ -599,6 +600,30 @@ final class LookupTransport: Sendable {
         #expect(second.selectedRange().length == 6)
     }
 
+    @Test func aSourceSelectionKeepsTextAndExplicitLookupWithoutShowingAToolbar() throws {
+        let presenter = LookupPresenter(
+            store: LookupStore(config: { nil }, defaults: lookupDefaults),
+            speech: LookupSpeech(canSpeak: { _ in false }, speak: { _, _ in }, stop: {}))
+        let view = LookupTextView(usingTextLayoutManager: false)
+        view.string = "We run a bookstore."
+        view.origin = LookupOrigin(language: "en", definitionLanguage: "zh-Hans", isTranslationSource: true)
+        view.presenter = presenter
+
+        let range = NSRange(location: 3, length: 3)
+        view.setSelectedRange(range)
+        #expect(view.selectedRange() == range)
+        #expect(presenter.mode == nil)
+
+        let query = try #require(try view.selectedQuery?.get())
+        #expect(query.text == "run")
+        view.lookUpSelection(nil)
+        guard case .card(let opened, _)? = presenter.mode else {
+            Issue.record("Explicit selection lookup should open the card directly")
+            return
+        }
+        #expect(opened.text == "run")
+    }
+
     @Test func leavingTheWindowClosesThatTextsCard() async throws {
         let presenter = LookupPresenter(
             store: LookupStore(config: { nil }, defaults: lookupDefaults),
@@ -613,6 +638,37 @@ final class LookupTransport: Sendable {
         #expect(presenter.isShown)
         view.removeFromSuperview()
         #expect(!presenter.isShown)
+    }
+
+    @Test func lookupHighlightMovesBetweenWordsAndClearsWhenTheCardCloses() throws {
+        let presenter = LookupPresenter(
+            store: LookupStore(config: { nil }, defaults: lookupDefaults),
+            speech: LookupSpeech(canSpeak: { _ in false }, speak: { _, _ in }, stop: {}))
+        let view = LookupTextView(usingTextLayoutManager: false)
+        view.string = "We run a bakery."
+        view.origin = LookupOrigin(language: "en", definitionLanguage: "zh-Hans", isTranslationSource: true)
+        view.presenter = presenter
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(view)
+        let layout = try #require(view.layoutManager)
+        let run = NSRange(location: 3, length: 3)
+        let bakery = NSRange(location: 9, length: 6)
+        let first = try #require(try view.query(for: run)?.get())
+        let second = try #require(try view.query(for: bakery)?.get())
+
+        presenter.lookUp(first, at: .zero, in: view, highlightedWord: run)
+        #expect(layout.temporaryAttribute(.backgroundColor, atCharacterIndex: run.location, effectiveRange: nil) != nil)
+        #expect(view.selectedRange().length == 0)
+
+        presenter.lookUp(second, at: .zero, in: view, highlightedWord: bakery)
+        #expect(layout.temporaryAttribute(.backgroundColor, atCharacterIndex: run.location, effectiveRange: nil) == nil)
+        #expect(
+            layout.temporaryAttribute(.backgroundColor, atCharacterIndex: bakery.location, effectiveRange: nil) != nil)
+
+        presenter.close(refocus: false)
+        #expect(
+            layout.temporaryAttribute(.backgroundColor, atCharacterIndex: bakery.location, effectiveRange: nil) == nil)
     }
 }
 

@@ -4,7 +4,7 @@
 
 范围：阅读场景里的查词卡，提供解释、读音与发音。查询输入框、查询历史、结果入库与写回留待第二阶段。
 
-[BDR-0020](BDR-0020-translation-source-lookup.md) 记录翻译原文结果的后续规则，待实现。
+[BDR-0020](BDR-0020-translation-source-lookup.md) 记录翻译原文结果的后续规则。
 
 ## 决定与理由
 

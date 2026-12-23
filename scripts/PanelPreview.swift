@@ -13,6 +13,8 @@ import SwiftData
         "溯游從之，宛在水中央。",
     ]
     nonisolated static let source = sentences.joined()
+    nonisolated static let englishSource = "They run a small bakery."
+    nonisolated static let chineseResult = "他们经营着一家小面包店。"
     static let live = ProcessInfo.processInfo.arguments.contains("--live")
     static let config = ServiceConfig(
         baseURL: URL(string: live ? "https://api.deepseek.com" : "https://preview.invalid")!,
@@ -59,6 +61,11 @@ import SwiftData
                     ],
                 ]
             ]
+            : messages[1]["content"] == englishSource && target == "zh-Hans"
+            ? [
+                "source_language": "en", "target_language": "zh-Hans",
+                "segments": [["source": englishSource, "target": chineseResult]],
+            ]
             : [
                 "source_language": "zh-Hant", "target_language": target,
                 "segments": sentences.indices.map { ["source": sentences[$0], "target": targets[$0]] },
@@ -79,11 +86,15 @@ import SwiftData
         let sentence = text.hasSuffix(".") || text.hasSuffix("。")
         let definition = system.components(separatedBy: "definition_language is ")[1].components(separatedBy: ".")[0]
         let content: String
-        if text == "frost", !failedOnce {
+        if text == "run", definition == "zh-Hans", query["language"] as? String == "en",
+            system.contains(ModelPrompts["translationSourceLookupSenses"])
+        {
+            content = String(ModelPrompts["translationSourceLookupExample"].dropFirst("Example json: ".count))
+        } else if text == "frost", !failedOnce {
             failedOnce = true
             content = "not json"
         } else {
-            let answer: [String: Any] = [
+            var answer: [String: Any] = [
                 "text": text, "language": query["language"] ?? NSNull(), "definition_language": definition,
                 "meaning": query["context"] is NSNull
                     ? "（预览）「\(text)」的一般含义。" : "（预览）「\(text)」在这句话中的意思。",
@@ -92,6 +103,22 @@ import SwiftData
                 "pronunciation": sentence ? NSNull() : "预览读音",
                 "part_of_speech": sentence ? NSNull() : "词",
             ]
+            if system.contains(ModelPrompts["translationSourceLookupSenses"]) {
+                let meaning = answer.removeValue(forKey: "meaning") as! String
+                let targets = [
+                    "en": "She used the word “\(text)” in her letter.",
+                    "ja": "彼女は手紙に「\(text)」という言葉を使った。",
+                    "zh-Hans": "她在信里用了「\(text)」这个词。",
+                ]
+                answer["senses"] = [
+                    [
+                        "meaning": meaning,
+                        "source_example": query["language"] as? String == "en"
+                            ? targets["en"]! : "她在信裡用了「\(text)」這個詞。",
+                        "target_example": targets[definition] ?? targets["en"]!,
+                    ]
+                ]
+            }
             content = String(decoding: try JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
         }
         let body = try JSONSerialization.data(withJSONObject: [
@@ -724,6 +751,8 @@ final class PreviewPanel: NSPanel {
 struct MainPreview: View {
     @State private var state = PreviewState.shared
     let history = HistoryStore(container: PreviewFixtures.store.container)
+    var source = PreviewFixtures.source
+    var target = "en"
 
     var body: some View {
         NavigationSplitView {
@@ -746,8 +775,8 @@ struct MainPreview: View {
         .environment(\.lookups, PreviewFixtures.lookups)
         .defaultAppStorage(PreviewFixtures.defaults)
         .task {
-            PreviewFixtures.model.input = PreviewFixtures.source
-            await PreviewFixtures.model.process(to: "en")?.value
+            PreviewFixtures.model.input = source
+            await PreviewFixtures.model.process(to: target)?.value
             // A few languages, so the notebook's language filter and rows read as they do in use.
             for (expression, language, context, meaning) in [
                 ("木漏れ日", "ja", "木漏れ日が揺れる。", "Sunlight filtering through the leaves of trees."),
@@ -771,9 +800,11 @@ struct MainPreview: View {
                 operation: .polish, source: "The moon is very beautiful tonight, it makes me remember my hometown.",
                 result: "The moon is beautiful tonight. It reminds me of home.", language: "en",
                 at: now.addingTimeInterval(-3_600))
-            _ = try? history.record(
-                operation: .translate, source: PreviewFixtures.source,
-                result: PreviewFixtures.translations["en"]!.joined(), language: "en")
+            if let result = PreviewFixtures.model.lastResultText, let languages = PreviewFixtures.model.languages {
+                _ = try? history.record(
+                    operation: .translate, source: source, result: result, language: languages.target,
+                    sourceLanguage: languages.source)
+            }
         }
     }
 }
@@ -866,13 +897,14 @@ struct MainPreview: View {
 
 @MainActor func showMainWindow(_ app: NSApplication) {
     app.setActivationPolicy(.regular)
-    SettingsStore.setPinnedTarget("en", in: PreviewFixtures.defaults)
+    SettingsStore.setPinnedSource(nil, in: PreviewFixtures.defaults)
+    SettingsStore.setPinnedTarget("zh-Hans", in: PreviewFixtures.defaults)
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1080, height: 690),
         styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered,
         defer: false)
     window.title = "Owlet Main Preview"
-    window.contentView = NSHostingView(rootView: MainPreview())
+    window.contentView = NSHostingView(rootView: MainPreview(source: PreviewFixtures.englishSource, target: "zh-Hans"))
     window.setFrameTopLeftPoint(NSPoint(x: 200, y: (NSScreen.main?.visibleFrame.maxY ?? 900) - 40))
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)

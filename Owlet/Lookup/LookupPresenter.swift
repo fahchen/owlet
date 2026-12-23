@@ -15,6 +15,7 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
     private(set) var mode: Mode?
     let store: LookupStore
     let speech: LookupSpeech
+    private let speechOwner = UUID()
     /// The notebook a card's Add to Notebook writes to; nil keeps the card read-only, which is how the
     /// tests and previews build it.
     var collection: CollectionAction?
@@ -32,6 +33,7 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
     }
 
     var isShown: Bool { mode != nil }
+    var isSpeaking: Bool { speech.owner == speechOwner }
 
     /// A settled selection only offers Look Up; nothing is requested until the user picks it.
     func showToolbar(
@@ -67,12 +69,12 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
     }
 
     /// An explicit lookup; with no anchor it reuses the popover already on screen.
-    func lookUp(_ query: LookupQuery, at rect: NSRect?, in view: NSView?) {
-        speech.stop()
+    func lookUp(_ query: LookupQuery, at rect: NSRect?, in view: NSView?, highlightedWord: NSRange? = nil) {
+        speech.stop(owner: speechOwner)
         let query = store.stamped(query)
         let other = store.open(query)
         if let rect, let view {
-            present(.card(query, other: other), at: rect, in: view)
+            present(.card(query, other: other), at: rect, in: view, highlightedWord: highlightedWord)
         } else {
             mode = .card(query, other: other)
         }
@@ -89,7 +91,10 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
     }
 
     func speak(_ text: String, language: String) {
-        speech.speak(text, language)
+        if case .card(let query, _) = mode, !query.isTranslationSource {
+            speech.stop(owner: speechOwner)
+        }
+        speech.toggle(text, language: language, owner: speechOwner)
     }
 
     /// Closes whichever popover is up and, unless the reading area itself is going away, hands
@@ -114,7 +119,8 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
 
     private func finish(refocus: Bool = true) {
         mode = nil
-        speech.stop()
+        (anchor as? LookupTextView)?.highlightLookup(nil)
+        speech.stop(owner: speechOwner)
         if refocus, let anchor, let window = anchor.window {
             window.makeKey()
             window.makeFirstResponder(anchor)
@@ -133,12 +139,15 @@ final class LookupPresenter: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func present(_ mode: Mode, at rect: NSRect, in view: NSView?) {
-        speech.stop()
+    private func present(_ mode: Mode, at rect: NSRect, in view: NSView?, highlightedWord: NSRange? = nil) {
+        speech.stop(owner: speechOwner)
         self.mode = mode
         guard let view, view.window != nil else { return }
+        let sameAnchor = anchor === view
+        (anchor as? LookupTextView)?.highlightLookup(nil)
         anchor = view
-        if let popover, popover.isShown, popover.positioningRect == rect {
+        (view as? LookupTextView)?.highlightLookup(highlightedWord)
+        if sameAnchor, let popover, popover.isShown, popover.positioningRect == rect {
             return
         }
         let old = popover

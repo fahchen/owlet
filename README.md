@@ -4,6 +4,8 @@
 
 Owlet is a menu bar app for macOS 26 and later. It translates and polishes selected text, keeps a personal notebook of the words and phrases you save, and keeps a history of what you processed. It speaks the OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Gemini protocols, with built-in presets for common vendors, or works with a local agent CLI (Claude Code or Codex CLI).
 
+Play the original text from a translation or its history entry. In a translation result, click a source word for its meaning in context, pronunciation and a bilingual example for each sense.
+
 - Website: https://owlet.fahchen.dev
 - Downloads: [Releases](https://github.com/fahchen/owlet/releases)
 - Changes: [CHANGELOG.md](CHANGELOG.md)

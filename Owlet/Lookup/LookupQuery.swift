@@ -6,6 +6,7 @@ import NaturalLanguage
 struct LookupOrigin: Equatable, Sendable {
     var language: String?
     var definitionLanguage: String
+    var isTranslationSource: Bool = false
 
     /// A finished result is written in its result language. A translation is explained in its own
     /// target; a polish in the mapped target of its source, or the fallback.
@@ -37,6 +38,7 @@ struct LookupQuery: Hashable, Sendable {
     /// BDR-0006's reading notation for the known language, stamped from settings at request time;
     /// nil asks the model for each language's default.
     var pronunciation: String?
+    var isTranslationSource: Bool = false
     /// The model settings that change an answer, without the API key.
     var service: String = ""
 
@@ -83,14 +85,15 @@ struct LookupQuery: Hashable, Sendable {
             LookupQuery(
                 text: text, context: String(full[window]),
                 offset: full.distance(from: window.lowerBound, to: range.lowerBound),
-                language: origin.language, definitionLanguage: origin.definitionLanguage))
+                language: origin.language, definitionLanguage: origin.definitionLanguage,
+                isTranslationSource: origin.isTranslationSource))
     }
 
     /// An expression with no source sentence: the card gives its general meaning and says so.
     static func withoutContext(_ text: String, origin: LookupOrigin) -> LookupQuery {
         LookupQuery(
             text: text, context: nil, offset: nil, language: origin.language,
-            definitionLanguage: origin.definitionLanguage)
+            definitionLanguage: origin.definitionLanguage, isTranslationSource: origin.isTranslationSource)
     }
 
     /// The sentences the selection touches; when they run past `maxContext`, a window of that size

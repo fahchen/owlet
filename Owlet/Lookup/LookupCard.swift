@@ -19,7 +19,10 @@ struct LookupCard: View {
     }
 
     /// The text's language for the system voice; a page language is never guessed.
-    private var voiceLanguage: String? { query.language ?? shown?.result.language }
+    private var voiceLanguage: String? {
+        guard let language = query.language ?? shown?.result.language else { return nil }
+        return query.isTranslationSource && LanguageTag.key(language) == "en" ? "en-US" : language
+    }
 
     private var canSpeak: Bool { voiceLanguage.map(presenter.speech.canSpeak) ?? false }
 
@@ -44,11 +47,11 @@ struct LookupCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if let shown {
-                Text(shown.result.meaning)
-                    .font(.system(size: PanelMetrics.sourceTextSize))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                if shown.result.senses.isEmpty {
+                    meaning(shown.result.meaning)
+                } else {
+                    senses(shown.result.senses, showsContext: shown.source == query)
+                }
                 if shown.source != query, let context = shown.source.context {
                     Label(L10n.shared.string("This meaning comes from another sentence"), systemImage: "text.quote")
                         .font(.system(size: 13))
@@ -95,14 +98,57 @@ struct LookupCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
                 if let shown, canCollect { collectButton(shown.result) }
-                CardButton(title: "Speak", symbol: "speaker.wave.2") {
+                let speaking = query.isTranslationSource && presenter.isSpeaking
+                CardButton(
+                    title: L10n.shared.string(speaking ? "Stop Speaking" : "Speak"),
+                    symbol: speaking ? "stop.fill" : "speaker.wave.2"
+                ) {
                     if let voiceLanguage { presenter.speak(query.text, language: voiceLanguage) }
                 }
                 .disabled(!canSpeak)
-                .accessibilityHint(canSpeak ? "" : "No system voice available")
-                .hoverTip(canSpeak ? "Speak" : "No system voice available")
+                .accessibilityHint(canSpeak ? "" : L10n.shared.string("No system voice available"))
+                .hoverTip(canSpeak ? (speaking ? "Stop Speaking" : "Speak") : "No system voice available")
             }
         }
+    }
+
+    private func meaning(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: PanelMetrics.sourceTextSize))
+            .lineSpacing(2)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func senses(_ senses: [LookupResult.Sense], showsContext: Bool) -> some View {
+        ViewThatFits(in: .vertical) {
+            senseList(senses, showsContext: showsContext)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                senseList(senses, showsContext: showsContext)
+            }
+        }
+        .frame(maxHeight: 280, alignment: .topLeading)
+    }
+
+    private func senseList(_ senses: [LookupResult.Sense], showsContext: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(senses.indices, id: \.self) { index in
+                let sense = senses[index]
+                if index > 0 { Divider() }
+                if index == 0, showsContext {
+                    Text(L10n.shared.string("In this sentence")).font(.caption).foregroundStyle(.secondary)
+                }
+                meaning(senses.count > 1 ? "\((index + 1).formatted()). \(sense.meaning)" : sense.meaning)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.shared.string("AI-generated example")).font(.caption).foregroundStyle(.secondary)
+                    Text(sense.sourceExample)
+                    Text(sense.targetExample).foregroundStyle(.secondary)
+                }
+                .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Add to Notebook / Saved as the same round glass action as Speak, beside it, so the two read as one pair.

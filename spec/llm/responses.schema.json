@@ -99,6 +99,41 @@
         }
       }
     },
+    "translation_source_lookup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "language",
+        "definition_language",
+        "senses",
+        "lemma",
+        "pronunciation",
+        "part_of_speech"
+      ],
+      "properties": {
+        "text": { "$ref": "#/$defs/lookup/properties/text" },
+        "language": { "$ref": "#/$defs/lookup/properties/language" },
+        "definition_language": { "$ref": "#/$defs/lookup/properties/definition_language" },
+        "lemma": { "$ref": "#/$defs/lookup/properties/lemma" },
+        "pronunciation": { "$ref": "#/$defs/lookup/properties/pronunciation" },
+        "part_of_speech": { "$ref": "#/$defs/lookup/properties/part_of_speech" },
+        "senses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["meaning", "source_example", "target_example"],
+            "properties": {
+              "meaning": { "type": "string", "minLength": 1 },
+              "source_example": { "type": "string", "minLength": 1 },
+              "target_example": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "lookup": {
       "type": "object",
       "additionalProperties": false,

@@ -245,11 +245,16 @@ private struct HistoryDetail: View {
                         if let image = record.sourceImage {
                             HistoryScreenshot(data: image)
                         }
-                        LookupText(
-                            text: record.source, size: PanelMetrics.textSize, label: "Source",
-                            origin: record.lookupOrigins(mapping: SettingsStore.targetMapping()).source
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(alignment: .top) {
+                            LookupText(
+                                text: record.source, size: PanelMetrics.textSize, label: "Source",
+                                origin: record.lookupOrigins(mapping: SettingsStore.targetMapping()).source
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if record.operationKind == .translate {
+                                SourceSpeechButton(text: record.source, language: record.speechLanguage)
+                            }
+                        }
                         Divider()
                     }
                     .padding(.bottom, 12)

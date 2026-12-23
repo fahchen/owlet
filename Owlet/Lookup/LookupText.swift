@@ -27,6 +27,8 @@ struct LookupText: NSViewRepresentable {
     /// Set on a learning row: a plain click is the row's own action (collect); ⌘-click and a
     /// selection still look up.
     var onPlainClick: (() -> Void)? = nil
+    /// The screen capture thumbnail occupies this corner above the source text.
+    var clearArea: CGSize = .zero
     @Environment(\.lookups) private var presenter
 
     func makeNSView(context: Context) -> LookupTextView {
@@ -37,23 +39,28 @@ struct LookupText: NSViewRepresentable {
         view.isRichText = false
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
-        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.widthTracksTextView = false
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
         return view
     }
 
     func updateNSView(_ view: LookupTextView, context: Context) {
+        if view.origin != origin { view.cancelPendingClick() }
         view.origin = presenter == nil ? nil : origin
         view.presenter = presenter
         view.sentence = sentence
         view.hasSentence = hasSentence
         view.onPlainClick = onPlainClick
+        view.clearArea = clearArea
         view.setAccessibilityLabel(label)
         let style: [CGFloat] = [size, weight.rawValue, lineSpacing, justified ? 1 : 0, secondary ? 1 : 0]
         guard view.string != text || view.style != style else { return }
         // New text is a new reading, so a toolbar or card for the old one goes with it.
-        if view.string != text { presenter?.textReplaced(in: view) }
+        if view.string != text {
+            view.cancelPendingClick()
+            presenter?.textReplaced(in: view)
+        }
         view.style = style
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = justified ? .justified : .natural
@@ -75,9 +82,11 @@ struct LookupText: NSViewRepresentable {
         guard let width = proposal.width, width.isFinite, let container = view.textContainer,
             let layout = view.layoutManager
         else { return nil }
-        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        view.fitText(width: width)
         layout.ensureLayout(for: container)
-        return CGSize(width: width, height: ceil(layout.usedRect(for: container).height))
+        let height = ceil(layout.usedRect(for: container).height)
+        if view.bounds.width > 0 { view.fitText(width: view.bounds.width) }
+        return CGSize(width: width, height: max(height, clearArea.height))
     }
 }
 
@@ -88,16 +97,37 @@ final class LookupTextView: NSTextView {
     /// Whether a lookup in this text has a source sentence to explain it inside (see `LookupText`).
     var hasSentence = true
     var onPlainClick: (() -> Void)?
+    var clearArea: CGSize = .zero {
+        didSet { if clearArea != oldValue { fitText(width: bounds.width) } }
+    }
     /// Size, weight, line spacing and alignment last applied, so an unchanged update leaves the selection.
     var style: [CGFloat] = []
     /// A learning row's plain click, waiting out the double-click interval.
     private var pendingClick: Task<Void, Never>?
-    /// The word under the pointer while ⌘ is held, tinted until ⌘ or the pointer leaves.
-    private var hovered: NSRange?
+    private var highlightedWord: NSRange?
+    private var showsLookupHighlight = false
     /// Watches ⌘ while the pointer is over the text, so pressing or releasing it without moving
     /// the mouse updates the tint and cursor at once.
     private var modifierMonitor: Any?
     private let words = NLTokenizer(unit: .word)
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        fitText(width: size.width)
+    }
+
+    func fitText(width: CGFloat) {
+        guard let container = textContainer else { return }
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        container.exclusionPaths =
+            clearArea == .zero
+            ? []
+            : [
+                NSBezierPath(
+                    rect: CGRect(
+                        x: width - clearArea.width, y: 0, width: clearArea.width, height: clearArea.height))
+            ]
+    }
 
     /// The ⌘ hover tints the word with the selection color at reduced strength (a closed exception in DESIGN):
     /// the same color as a selection, so it reads as "this can be picked", but clearly weaker.
@@ -108,6 +138,7 @@ final class LookupTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
+            cancelPendingClick()
             presenter?.textReplaced(in: self)
             stopWatchingModifiers()
         }
@@ -119,25 +150,42 @@ final class LookupTextView: NSTextView {
         super.cancelOperation(sender)
     }
 
-    /// ⌘-click looks up the word under the pointer at once; a plain click is an ordinary text click,
-    /// so double-click word selection, drag selection and copy are untouched.
+    /// A plain source click waits out the double-click interval so normal word selection still works.
+    /// The established ⌘ shortcut can look up immediately because it has no text-selection role.
     override func mouseDown(with event: NSEvent) {
-        pendingClick?.cancel()
-        pendingClick = nil
+        cancelPendingClick()
         let point = convert(event.locationInWindow, from: nil)
         if event.modifierFlags.contains(.command), let word = word(at: point),
             case .success(let query)? = query(for: word)
         {
             setHover(nil)
-            presenter?.lookUp(query, at: rect(for: word), in: self)
+            presenter?.lookUp(
+                query, at: rect(for: word), in: self, highlightedWord: query.isTranslationSource ? word : nil)
             // The text owns this click to its end; otherwise the mouse up reaches the row around it,
             // and a learning row would also collect.
             _ = window?.nextEvent(matching: .leftMouseUp)
             return
         }
         setHover(nil)
+        let plain = event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+        let lookupWord = origin?.isTranslationSource == true && plain ? word(at: point) : nil
         // NSTextView tracks the whole gesture here and returns on mouse up.
         super.mouseDown(with: event)
+        if let lookupWord {
+            guard event.clickCount == 1, selectedRange().length == 0,
+                case .success(let query)? = query(for: lookupWord)
+            else { return }
+            let content = string
+            pendingClick = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+                guard !Task.isCancelled, let self, self.window != nil, self.string == content,
+                    self.selectedRange().length == 0
+                else { return }
+                self.presenter?.lookUp(
+                    query, at: self.rect(for: lookupWord), in: self, highlightedWord: lookupWord)
+            }
+            return
+        }
         guard let onPlainClick, event.clickCount == 1, selectedRange().length == 0 else { return }
         // A learning row collects on a click, but waits out a double-click so selecting a word in
         // it never also collects it.
@@ -146,6 +194,11 @@ final class LookupTextView: NSTextView {
             guard !Task.isCancelled, self?.selectedRange().length == 0 else { return }
             onPlainClick()
         }
+    }
+
+    func cancelPendingClick() {
+        pendingClick?.cancel()
+        pendingClick = nil
     }
 
     override func updateTrackingAreas() {
@@ -195,15 +248,27 @@ final class LookupTextView: NSTextView {
         modifierMonitor = nil
     }
 
-    /// A temporary attribute is drawn by the layout manager without changing layout.
     private func setHover(_ range: NSRange?) {
-        guard range != hovered, let layout = layoutManager else { return }
-        if let hovered { layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: hovered) }
-        hovered = range
+        guard !showsLookupHighlight, range != highlightedWord else { return }
+        setHighlight(range, opacity: Self.hoverOpacity)
+    }
+
+    func highlightLookup(_ range: NSRange?) {
+        showsLookupHighlight = range != nil
+        setHighlight(range, opacity: 0.55)
+    }
+
+    /// Temporary attributes leave selection, copying and the geometry of the text intact.
+    private func setHighlight(_ range: NSRange?, opacity: CGFloat) {
+        guard let layout = layoutManager else { return }
+        if let highlightedWord {
+            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: highlightedWord)
+        }
+        highlightedWord = range
         if let range {
             layout.addTemporaryAttribute(
                 .backgroundColor,
-                value: NSColor.selectedTextBackgroundColor.withAlphaComponent(Self.hoverOpacity),
+                value: NSColor.selectedTextBackgroundColor.withAlphaComponent(opacity),
                 forCharacterRange: range)
         }
     }
@@ -247,7 +312,12 @@ final class LookupTextView: NSTextView {
     /// from one, so the explanation is the meaning there rather than the phrase on its own. A text
     /// that stands alone has no sentence to be read in, and says so rather than posing as one.
     func query(for range: NSRange) -> Result<LookupQuery, LookupQuery.Refusal>? {
-        guard let origin else { return nil }
+        guard var origin else { return nil }
+        if origin.isTranslationSource {
+            if words.string != string { words.string = string }
+            origin.isTranslationSource =
+                Self.word(at: range.location, in: string, tokenizer: words) == range
+        }
         if let sentence, let within = sentence.range(of: string) {
             let base = NSRange(within, in: sentence).location
             return LookupQuery.make(
@@ -269,15 +339,14 @@ final class LookupTextView: NSTextView {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Only a finished gesture — mouse up, a double-click, a keyboard step — offers the toolbar;
-    /// a drag in progress does not.
+    /// Translation sources use the card on a click and keep selection for copying or explicit lookup.
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         guard !stillSelecting, let presenter else { return }
         if selectedRange().length > 0 { presenter.selectionTaken(by: self) }
-        if let query = selectedQuery {
+        if origin?.isTranslationSource != true, let query = selectedQuery {
             presenter.showToolbar(query, at: rect(for: selectedRange()), in: self)
         } else {
             presenter.selectionCleared(in: self)

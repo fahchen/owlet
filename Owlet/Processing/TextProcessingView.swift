@@ -12,6 +12,14 @@ struct TextProcessingView: View {
     @AppStorage(SettingsStore.pinnedTargetKey) private var pinnedTarget = ""
     @AppStorage(SettingsStore.pinnedSourceKey) private var pinnedSource = ""
     @AppStorage(SettingsStore.displayModeKey) private var displayMode = TranslationDisplayMode.sectioned
+    @State private var editingResult: Int?
+    @FocusState private var sourceFocused: Bool
+
+    private var editingSource: Bool { editingResult == model.operationID }
+    private var usesAlignedSource: Bool {
+        displayMode == .aligned && model.finishedTranslationSource != nil && !editingSource
+            && !model.segments.isEmpty && !showsLearning
+    }
 
     var body: some View {
         // The space offered, not the card's own size: the columns are sized from it, so measuring the
@@ -106,11 +114,15 @@ struct TextProcessingView: View {
             // moves into its place, and the learning column grows in behind it.
             columns {
                 // The source squeezes its text as it goes; the learning column keeps its own width.
-                slot(
-                    columns {
-                        sourceColumn; divider(axis)
-                    }, length: column + 1, shown: !showsLearning, axis: axis, squeezes: true)
-                resultColumn.frame(width: sideBySide ? column : nil, height: sideBySide ? nil : column)
+                if !usesAlignedSource {
+                    slot(
+                        columns {
+                            sourceColumn; divider(axis)
+                        }, length: column + 1, shown: !showsLearning, axis: axis, squeezes: true)
+                }
+                resultColumn.frame(
+                    width: sideBySide && !usesAlignedSource ? column : nil,
+                    height: !sideBySide && !usesAlignedSource ? column : nil)
                 if let request = LearningRequest.from(model) {
                     slot(
                         columns {
@@ -158,12 +170,53 @@ struct TextProcessingView: View {
     }
 
     private var sourceColumn: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let origin = model.finishedTranslationSource {
+                sourceActions(origin)
+                    .padding(.horizontal, PanelMetrics.contentInset)
+                    .padding(.top, PanelMetrics.contentInset)
+                if !editingSource {
+                    ScrollView {
+                        LookupText(
+                            text: model.input, size: PanelMetrics.textSize,
+                            label: L10n.shared.string("Source"), origin: origin
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, PanelMetrics.contentInset)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .panelEdgeBands()
+                } else {
+                    sourceEditor
+                }
+            } else {
+                sourceEditor
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func sourceActions(_ origin: LookupOrigin) -> some View {
+        HStack(spacing: 8) {
+            SourceSpeechButton(text: model.input, language: origin.language)
+                .id(model.operationID)
+            if !editingSource {
+                CardButton(title: L10n.shared.string("Edit Source"), symbol: "pencil") {
+                    editingResult = model.operationID
+                    sourceFocused = true
+                }
+            }
+        }
+    }
+
+    private var sourceEditor: some View {
         TextEditor(text: $model.input)
             .textEditorStyle(.plain)
             .scrollContentBackground(.hidden)
             .font(.system(size: PanelMetrics.textSize, weight: PanelMetrics.sourceWeight))
             .lineSpacing(2)
             .accessibilityLabel(L10n.shared.string("Source"))
+            .focused($sourceFocused)
             .overlay(alignment: .topLeading) {
                 if model.input.isEmpty {
                     // The page has no submit button; the placeholder names the shortcut instead.
@@ -247,11 +300,16 @@ struct TextProcessingView: View {
 
     private var resultScroll: some View {
         ScrollView {
-            result
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, PanelMetrics.contentInset)
-                // Beside the learning column the buttons sit on the right, so this side needs no room.
-                .panelBottomPadding(besideActions: !showsLearning)
+            VStack(alignment: .leading, spacing: 8) {
+                if usesAlignedSource, let origin = model.finishedTranslationSource {
+                    sourceActions(origin)
+                }
+                result
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PanelMetrics.contentInset)
+            // Beside the learning column the buttons sit on the right, so this side needs no room.
+            .panelBottomPadding(besideActions: !showsLearning)
         }
         .scrollBounceBehavior(.basedOnSize)
         .panelEdgeBands()
@@ -273,13 +331,14 @@ struct TextProcessingView: View {
             let origin = model.languages.map {
                 LookupOrigin.result(of: model.operation, languages: $0, mapping: SettingsStore.targetMapping())
             }
-            if displayMode == .aligned, !model.segments.isEmpty {
+            if displayMode == .aligned, !editingSource, !model.segments.isEmpty {
                 AlignedSegments(
                     segments: model.segments, sourceSize: PanelMetrics.sourceTextSize,
                     targetSize: PanelMetrics.textSize, lineSpacing: 4, pairSpacing: 12,
-                    sourceOrigin: origin.map {
-                        LookupOrigin(language: model.languages?.source, definitionLanguage: $0.definitionLanguage)
-                    },
+                    sourceOrigin: model.finishedTranslationSource
+                        ?? origin.map {
+                            LookupOrigin(language: model.languages?.source, definitionLanguage: $0.definitionLanguage)
+                        },
                     targetOrigin: origin)
             } else {
                 LookupText(

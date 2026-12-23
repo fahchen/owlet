@@ -60,6 +60,10 @@ final class TextProcessingModel {
     private(set) var lastResultText: String?
     /// Languages of the latest successful result, so a collected expression keeps its own language.
     private(set) var languages: (source: String, target: String)?
+    var finishedTranslationSource: LookupOrigin? {
+        guard operation == .translate, case .success = state, revealed.isEmpty, let languages else { return nil }
+        return LookupOrigin(language: languages.source, definitionLanguage: languages.target, isTranslationSource: true)
+    }
     /// Source/target pairs of the latest successful result, so Sentence by Sentence groups by the response's own
     /// pairing instead of guessing from punctuation or display lines.
     private(set) var segments: [TranslationResult.Segment] = []
@@ -84,7 +88,7 @@ final class TextProcessingModel {
     /// Distinguishes the running reveal loop from an earlier one, so a loop that has ended cannot
     /// clear the handle of one that has since started.
     private var revealID = 0
-    private var operationID = 0
+    private(set) var operationID = 0
     private var task: Task<Void, Never>?
     /// True once a produced result still owes its one automatic learning decision; the claim below
     /// clears it, so a result the user has already seen is never retroactively requested.

@@ -4,6 +4,10 @@
 
 What is still open. Behaviour is defined in `spec/`; shipped changes are listed in [CHANGELOG.md](../CHANGELOG.md). New work gets an entry here with its acceptance conditions and how it will be verified; remove the entry once it ships and is verified.
 
+## Awaiting manual acceptance
+
+- **Translation source speech and lookup.** On a Mac with English and Japanese voices, translate a passage in the floating panel and main window in both layouts, then open a saved translation. Check play and stop, retranslation, history switching, and interruption between word and full-source audio. Click an ambiguous source word and verify the contextual sense comes first, each sense has a new bilingual example, and drag selection and source editing still work. [Speech spec](../spec/processing/features/source-speech.feature) · [Lookup spec](../spec/vocabulary/features/word-lookup.feature)
+
 ## Tests to add
 
 | Item | What is left | Where |

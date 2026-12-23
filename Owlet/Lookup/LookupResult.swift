@@ -3,6 +3,14 @@ import Foundation
 /// Validated `$defs.lookup` response per `spec/llm/contract.md`. It can prove the answer belongs to
 /// this query and language; it cannot prove the meaning, lemma or pronunciation are right.
 struct LookupResult: Equatable, Sendable {
+    struct Sense: Equatable, Sendable {
+        let meaning: String
+        let sourceExample: String
+        let targetExample: String
+
+        static let keys: Set<String> = ["meaning", "source_example", "target_example"]
+    }
+
     var text: String
     var language: String?
     var definitionLanguage: String
@@ -10,39 +18,67 @@ struct LookupResult: Equatable, Sendable {
     var lemma: String?
     var pronunciation: String?
     var partOfSpeech: String?
+    var senses: [Sense] = []
 
-    static let keys: Set<String> = [
-        "text", "language", "definition_language", "meaning", "lemma", "pronunciation",
+    private static let commonKeys: Set<String> = [
+        "text", "language", "definition_language", "lemma", "pronunciation",
         "part_of_speech",
     ]
 
+    private static func keys(for query: LookupQuery) -> Set<String> {
+        commonKeys.union([query.isTranslationSource ? "senses" : "meaning"])
+    }
+
     /// Response schema sent to the provider; `minLength` is enforced by `parse`, as for the others.
-    static var providerSchema: [String: Any] {
+    static func providerSchema(for query: LookupQuery) -> [String: Any] {
         let nullable = ["type": ["string", "null"]]
+        var properties: [String: Any] = [
+            "text": ["type": "string"],
+            "language": nullable,
+            "definition_language": ["type": "string"],
+            "lemma": nullable,
+            "pronunciation": nullable,
+            "part_of_speech": nullable,
+        ]
+        if query.isTranslationSource {
+            properties["senses"] =
+                [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": Sense.keys.sorted(),
+                        "properties": Dictionary(uniqueKeysWithValues: Sense.keys.map { ($0, ["type": "string"]) }),
+                    ] as [String: Any],
+                ] as [String: Any]
+        } else {
+            properties["meaning"] = ["type": "string"]
+        }
         return [
             "type": "object",
             "additionalProperties": false,
-            "required": Array(keys).sorted(),
-            "properties": [
-                "text": ["type": "string"],
-                "language": nullable,
-                "definition_language": ["type": "string"],
-                "meaning": ["type": "string"],
-                "lemma": nullable,
-                "pronunciation": nullable,
-                "part_of_speech": nullable,
-            ],
+            "required": keys(for: query).sorted(),
+            "properties": properties,
         ]
     }
 
     static func parse(_ content: String, query: LookupQuery) throws -> LookupResult {
         guard let data = TranslationResult.unfenced(content)?.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            Set(object.keys) == keys,
+            Set(object.keys) == keys(for: query),
             let text = object["text"] as? String, !TranslationResult.isBlank(text),
             let definitionLanguage = object["definition_language"] as? String,
-            !TranslationResult.isBlank(definitionLanguage),
-            let meaning = object["meaning"] as? String, !TranslationResult.isBlank(meaning)
+            !TranslationResult.isBlank(definitionLanguage)
+        else { throw ModelError.format }
+        var senses: [Sense] = []
+        if query.isTranslationSource {
+            guard let parsed = parseSenses(object["senses"], context: query.context) else {
+                throw ModelError.format
+            }
+            senses = parsed
+        }
+        guard let meaning = senses.first?.meaning ?? object["meaning"] as? String,
+            !TranslationResult.isBlank(meaning)
         else { throw ModelError.format }
         let language = try optional(object["language"])
         let lemma = try optional(object["lemma"])
@@ -62,7 +98,23 @@ struct LookupResult: Equatable, Sendable {
         return LookupResult(
             text: text, language: language, definitionLanguage: definitionLanguage,
             meaning: meaning, lemma: lemma, pronunciation: pronunciation,
-            partOfSpeech: partOfSpeech)
+            partOfSpeech: partOfSpeech, senses: senses)
+    }
+
+    private static func parseSenses(_ value: Any?, context: String?) -> [Sense]? {
+        guard let items = value as? [[String: Any]], !items.isEmpty else { return nil }
+        let source = context.map(TranslationResult.normalized)
+        var senses: [Sense] = []
+        for item in items {
+            guard Set(item.keys) == Sense.keys,
+                let meaning = item["meaning"] as? String, !TranslationResult.isBlank(meaning),
+                let sourceExample = item["source_example"] as? String, !TranslationResult.isBlank(sourceExample),
+                let targetExample = item["target_example"] as? String, !TranslationResult.isBlank(targetExample),
+                TranslationResult.normalized(sourceExample) != source
+            else { return nil }
+            senses.append(Sense(meaning: meaning, sourceExample: sourceExample, targetExample: targetExample))
+        }
+        return senses
     }
 
     /// The range is the app's own snapshot, so a query whose context no longer holds its text at
@@ -88,6 +140,7 @@ struct LookupResult: Equatable, Sendable {
     /// still has a field the app needs written as null. Empty when there is no JSON to correct, so
     /// the caller only spends a round on an answer whose claims can actually be repaired.
     static func diagnose(_ content: String, query: LookupQuery) -> [String] {
+        let keys = keys(for: query)
         let needed = Array(keys).sorted()
         guard let data = TranslationResult.unfenced(content)?.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -100,7 +153,12 @@ struct LookupResult: Equatable, Sendable {
             reasons.append(
                 "every key must be present, including the nullable ones written as null; missing \(missing)")
         }
-        for field in ["text", "meaning"] {
+        if query.isTranslationSource, parseSenses(object["senses"], context: query.context) == nil {
+            reasons.append(
+                "senses must be a non-empty array of objects, each with a non-blank meaning, "
+                    + "a new source_example different from the supplied context, and its target_example")
+        }
+        for field in query.isTranslationSource ? ["text"] : ["text", "meaning"] {
             if let value = object[field] as? String {
                 if TranslationResult.isBlank(value) {
                     reasons.append("\(field) must not be blank")

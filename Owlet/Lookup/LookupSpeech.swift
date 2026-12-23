@@ -1,25 +1,47 @@
 import AVFoundation
 import Foundation
+import Observation
 
-/// Manual system TTS for the looked-up text. Injectable so tests never make a sound and can stand
-/// in for a Mac without the voice.
-@MainActor
-struct LookupSpeech {
-    /// Whether a system voice for this language is installed now; nothing is downloaded on demand.
-    var canSpeak: (String) -> Bool
-    /// Speaks the text, interrupting whatever was playing.
-    var speak: (String, String) -> Void
-    var stop: () -> Void
+@MainActor @Observable
+final class LookupSpeech {
+    let canSpeak: (String) -> Bool
+    private let speak: (String, String) -> Void
+    private let stop: () -> Void
+    private(set) var owner: UUID?
+
+    init(canSpeak: @escaping (String) -> Bool, speak: @escaping (String, String) -> Void, stop: @escaping () -> Void) {
+        self.canSpeak = canSpeak
+        self.speak = speak
+        self.stop = stop
+    }
+
+    func toggle(_ text: String, language: String, owner: UUID) {
+        if self.owner == owner {
+            stop(owner: owner)
+        } else if canSpeak(language) {
+            if let previous = self.owner { stop(owner: previous) }
+            self.owner = owner
+            speak(text, language)
+        }
+    }
+
+    func stop(owner: UUID) {
+        guard self.owner == owner else { return }
+        self.owner = nil
+        stop()
+    }
 
     static let live: LookupSpeech = {
         // One synthesizer and one audible tracker for the whole launch: stopping a queue that is
         // already silent is what produced `AudioQueue underflow` and a zero-byte buffer on every card
         // close, even when nothing had been played.
         let speech = LiveSpeech()
-        return LookupSpeech(
+        let controller = LookupSpeech(
             canSpeak: { speech.canSpeak($0) },
             speak: { text, language in speech.speak(text, language: language) },
             stop: { speech.stop() })
+        speech.didEnd = { [weak controller] in controller?.owner = nil }
+        return controller
     }()
 }
 
@@ -30,10 +52,10 @@ private final class VoiceCache {
     private var resolved: [String: AVSpeechSynthesisVoice?] = [:]
 
     func voice(for language: String) -> AVSpeechSynthesisVoice? {
-        let key = LanguageTag.key(language)
+        let key = language.replacingOccurrences(of: "_", with: "-").lowercased()
         if let cached = resolved[key] { return cached }
         let voice = Self.resolve(language)
-        resolved[key] = voice
+        resolved[key] = .some(voice)
         return voice
     }
 
@@ -42,9 +64,11 @@ private final class VoiceCache {
         let key = LanguageTag.key(language)
         let voices = AVSpeechSynthesisVoice.speechVoices().filter { LanguageTag.key($0.language) == key }
         guard !voices.isEmpty else { return nil }
+        let exact = voices.first { $0.language.caseInsensitiveCompare(language) == .orderedSame }
         return AVSpeechSynthesisVoice(language: language).flatMap { preferred in
-            voices.contains { $0.identifier == preferred.identifier } ? preferred : nil
-        } ?? voices.first
+            if exact != nil && preferred.language.caseInsensitiveCompare(language) != .orderedSame { return nil }
+            return voices.contains { $0.identifier == preferred.identifier } ? preferred : nil
+        } ?? exact ?? voices.first
     }
 }
 
@@ -63,6 +87,7 @@ private final class LiveSpeech: NSObject, @preconcurrency AVSpeechSynthesizerDel
     private var audible = false
     /// The utterance most recently asked to speak, so an earlier one's delayed callback is ignored.
     private var current: AVSpeechUtterance?
+    var didEnd: (() -> Void)?
 
     override init() {
         super.init()
@@ -72,7 +97,6 @@ private final class LiveSpeech: NSObject, @preconcurrency AVSpeechSynthesizerDel
     func canSpeak(_ language: String) -> Bool { voices.voice(for: language) != nil }
 
     func speak(_ text: String, language: String) {
-        stop()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voices.voice(for: language)
         current = utterance
@@ -80,9 +104,10 @@ private final class LiveSpeech: NSObject, @preconcurrency AVSpeechSynthesizerDel
     }
 
     func stop() {
-        guard audible || synthesizer.isSpeaking else { return }
+        let needsStop = audible || synthesizer.isSpeaking
         audible = false
         current = nil
+        guard needsStop else { return }
         synthesizer.stopSpeaking(at: .immediate)
     }
 
@@ -95,11 +120,13 @@ private final class LiveSpeech: NSObject, @preconcurrency AVSpeechSynthesizerDel
         guard utterance === current else { return }
         audible = false
         current = nil
+        didEnd?()
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         guard utterance === current else { return }
         audible = false
         current = nil
+        didEnd?()
     }
 }

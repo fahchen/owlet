@@ -105,10 +105,13 @@ final class LookupStore {
     /// The newest answer for the same words in another real sentence, with every setting that
     /// shapes an answer unchanged. An unknown language or a context-free answer never qualifies.
     func otherSentence(for query: LookupQuery) -> LookupQuery? {
-        guard query.context != nil, let language = query.language else { return nil }
+        guard !query.isTranslationSource, query.context != nil, let language = query.language else {
+            return nil
+        }
         return order.last { other in
             guard case .success = entries[other] else { return false }
-            return other.context != nil && other != query && other.text == query.text
+            return !other.isTranslationSource && other.context != nil && other != query
+                && other.text == query.text
                 && other.language.map { LanguageTag.same($0, language) } == true
                 && other.definitionLanguage == query.definitionLanguage
                 && other.pronunciation == query.pronunciation && other.service == query.service

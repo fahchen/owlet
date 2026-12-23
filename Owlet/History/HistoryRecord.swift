@@ -10,6 +10,7 @@ final class HistoryRecord {
     var source: String = ""
     var result: String = ""
     var language: String = ""
+    var sourceLanguage: String?
     var createdAt: Date = Date()
     /// The screenshot a screen region translation read its source from (BDR-0019); outside the store
     /// file, and deleted with the record.
@@ -17,7 +18,7 @@ final class HistoryRecord {
 
     init(
         operation: Operation, source: String, result: String, language: String,
-        createdAt: Date = Date(), sourceImage: Data? = nil
+        createdAt: Date = Date(), sourceImage: Data? = nil, sourceLanguage: String? = nil
     ) {
         self.operation = operation.rawValue
         self.source = source
@@ -25,24 +26,29 @@ final class HistoryRecord {
         self.language = language
         self.createdAt = createdAt
         self.sourceImage = sourceImage
+        self.sourceLanguage = sourceLanguage
     }
 
     /// The operation to show; only the two known raw values are ever written.
     var operationKind: Operation {
         Operation(rawValue: operation) ?? .translate
     }
+
+    var speechLanguage: String? {
+        sourceLanguage ?? LanguageDetector.detect(source)
+    }
 }
 
 extension HistoryRecord {
     /// BDR-0005 for a record: a translation is explained in its target, a polish in the mapped target
-    /// of its language. A translation's source language was never stored, so it stays unknown.
+    /// of its language. Older translations leave their source language unknown for lookup.
     func lookupOrigins(mapping: TargetMapping) -> (source: LookupOrigin, result: LookupOrigin) {
         guard operationKind == .translate else {
             let polish = LookupOrigin.result(of: .polish, languages: (language, language), mapping: mapping)
             return (polish, polish)
         }
         return (
-            LookupOrigin(language: nil, definitionLanguage: language),
+            LookupOrigin(language: sourceLanguage, definitionLanguage: language),
             LookupOrigin(language: language, definitionLanguage: language)
         )
     }

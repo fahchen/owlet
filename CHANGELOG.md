@@ -4,6 +4,9 @@ User-visible changes to Owlet. Versions match `MARKETING_VERSION` in `project.ym
 
 ## Unreleased
 
+### Added
+- Play the full source of a translation in the floating panel, main window or History. Click a source word in a translation result to highlight it and see its pronunciation and contextual meanings. Each meaning has a new bilingual example, and the card can speak the word.
+
 ### Changed
 - The API key is optional. With it empty, Owlet no longer says the model service is not configured: it sends the request without a credential, which is what a local server such as Ollama, or a proxy that holds its own key, expects. A service that does need a key still answers with an authentication error. The key field says "Optional".
 

@@ -66,6 +66,17 @@ struct HistoryStoreTests {
         #expect(record.source == "Hello")
         #expect(record.result == "T:Hello")
         #expect(record.language == "zh-Hans")
+        #expect(record.sourceLanguage == "en")
+        #expect(record.speechLanguage == "en")
+    }
+
+    @Test func legacyHistoryDetectsTheSourceInsteadOfUsingTheTargetVoice() throws {
+        let (store, _) = try makeStores()
+        let record = try store.record(
+            operation: .translate, source: "This is a sentence saved before source language was recorded.",
+            result: "这是一个旧句子。", language: "zh-Hans")
+        #expect(record.sourceLanguage == nil)
+        #expect(record.speechLanguage == "en")
     }
 
     /// A screen region translation keeps its screenshot with the record (BDR-0019).

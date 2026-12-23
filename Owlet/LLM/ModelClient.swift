@@ -424,19 +424,31 @@ struct ModelClient: Sendable {
         let pronunciation =
             query.pronunciation.map { "Use \($0) for pronunciation." }
             ?? "Use kana for Japanese, pinyin for Chinese and IPA for other languages."
+        let notation =
+            query.isTranslationSource && query.language.map(LanguageTag.key) == "en"
+            ? "Use American English IPA for pronunciation."
+            : pronunciation
+        let explanation =
+            query.isTranslationSource
+            ? ModelPrompts["translationSourceLookupSenses"]
+            : """
+            With a context, explain only what it means in that context, adding usage only when \
+            needed; do not list other senses. With a null context, give the general meaning.
+            """
+        let meaningKey = query.isTranslationSource ? "senses" : "meaning"
+        let exampleKey = query.isTranslationSource ? "translationSourceLookupExample" : "lookupExample"
         let system = """
-            Explain the text a reader selected. With a context, explain only what it means in that \
-            context, adding usage only when needed; do not list other senses. With a null context, \
-            give the general meaning. Write meaning and part_of_speech in \(query.definitionLanguage).
-            Respond with one json object with keys text, language, definition_language, meaning, \
+            Explain the text a reader selected. \(explanation)
+            Write meaning and part_of_speech in \(query.definitionLanguage).
+            Respond with one json object with keys text, language, definition_language, \(meaningKey), \
             lemma, pronunciation, part_of_speech. Every key must be present; a field that does not \
             apply or is uncertain is null, not missing. text must equal the selected text exactly. \
             language is the BCP 47 tag of the text, or null if unknown\
             \(query.language.map { "; it is \($0)" } ?? ""). definition_language is \
             \(query.definitionLanguage). lemma is the dictionary form only when it applies and is \
-            certain, else null. \(pronunciation) Use null for any field that does not apply or is \
+            certain, else null. \(notation) Use null for any field that does not apply or is \
             uncertain. When the text is a whole sentence, pronunciation and part_of_speech must be null. \
-            \(ModelPrompts["lookupExample"])
+            \(ModelPrompts[exampleKey])
             """
         let payload = try JSONSerialization.data(
             withJSONObject: [
@@ -466,7 +478,9 @@ struct ModelClient: Sendable {
         }
         return ModelRequest(
             model: config.model, system: system, turns: turns,
-            format: format(name: "lookup", schema: LookupResult.providerSchema, config: config),
+            format: format(
+                name: query.isTranslationSource ? "translation_source_lookup" : "lookup",
+                schema: LookupResult.providerSchema(for: query), config: config),
             effort: config.effort, customEffort: config.customEffort,
             supportedEfforts: config.supportedEfforts)
     }

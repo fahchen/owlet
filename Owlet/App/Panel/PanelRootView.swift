@@ -88,7 +88,6 @@ struct PanelRootView: View {
         ExpandedPanel(
             model: controller.model,
             replace: replaceAction,
-            copy: { _ in controller.copyResult() },
             collection: controller.collection,
             openNotebook: controller.openNotebook,
             notice: controller.inlineNotice,

@@ -11,7 +11,6 @@ class FloatingPanel: NSPanel, NSWindowDelegate {
     /// never active: the panel reads the key event itself instead.
     enum Command {
         case replace
-        case copy
         case retry
         case cancel
     }
@@ -92,16 +91,10 @@ class FloatingPanel: NSPanel, NSWindowDelegate {
     static func command(for event: NSEvent) -> Command? {
         switch (event.keyCode, event.modifierFlags.intersection(.deviceIndependentFlagsMask)) {
         case (36, .command), (76, .command): .replace
-        case (8, .command): .copy
         case (15, .command): .retry
         case (53, []): .cancel
         default: nil
         }
-    }
-
-    /// Whether the focused text holds a selection, which ⌘C copies instead of the result.
-    private var hasTextSelection: Bool {
-        (firstResponder as? NSTextView).map { $0.selectedRange().length > 0 } ?? false
     }
 
     /// Consumes the keys this panel claims, so they never reach a text field behind them.
@@ -114,8 +107,6 @@ class FloatingPanel: NSPanel, NSWindowDelegate {
                 return nil
             }
             guard let command = Self.command(for: event) else { return event }
-            // ⌘C copies the selected text when there is some; only with nothing selected is it the result.
-            if command == .copy, hasTextSelection { return event }
             if command == .cancel, firstResponder is NSTextView, cancelEndsEditing() {
                 makeFirstResponder(nil)
                 return nil

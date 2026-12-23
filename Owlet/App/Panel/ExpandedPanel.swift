@@ -6,7 +6,6 @@ struct ExpandedPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: TextProcessingModel
     let replace: ((String) -> Void)?
-    let copy: (String) -> Void
     let collection: CollectionAction?
     let openNotebook: (() -> Void)?
     let notice: PanelController.Notice?
@@ -37,7 +36,7 @@ struct ExpandedPanel: View {
 
     private var translationHeight: CGFloat {
         min(
-            max(contentHeight + PanelMetrics.contentInset * 2, PanelMetrics.sourceBarHeight),
+            max(contentHeight + PanelMetrics.contentInset * 2 + PanelMetrics.actionRoom, PanelMetrics.sourceBarHeight),
             Self.maxHeight)
     }
 
@@ -60,12 +59,14 @@ struct ExpandedPanel: View {
                         focusRequest: focusRequest
                     )
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
-                    // Beside the learning column the buttons sit on the right, so this side needs no room.
-                    .panelBottomPadding(besideActions: !showsLearning)
+                    .panelBottomPadding(besideActions: false)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .panelEdgeBands()
+                .safeAreaInset(edge: .top, spacing: 0) { PanelDragBand(height: PanelMetrics.contentInset) }
+                .scrollEdgeEffectHidden(true, for: .vertical)
                 .frame(maxWidth: .infinity)
+                // A short result hugs the text and the footer. A tall one scrolls above the buttons.
+                .padding(.bottom, showsLearning ? 0 : PanelMetrics.actionRoom)
                 if showsLearning, let collection, let request = LearningRequest.from(model) {
                     Divider()
                         .padding(.vertical, PanelMetrics.contentInset)
@@ -130,18 +131,6 @@ struct ExpandedPanel: View {
                     .buttonSizing(.flexible).frame(width: 36, height: 36)
                     .keyboardShortcut(KeyHint.panelLearn.shortcut)
                     .hoverTip(KeyHint.panelLearn, title: "Study Expressions")
-                }
-                if case .success(let text) = model.state {
-                    Button {
-                        copy(text)
-                    } label: {
-                        Label(L10n.shared.string("Copy"), systemImage: "document.on.document").foregroundStyle(.primary)
-                    }
-                    .labelStyle(.iconOnly).font(.system(size: 13, weight: .medium))
-                    .buttonStyle(.glass(glassEffect.glass)).buttonBorderShape(.circle).controlSize(.extraLarge)
-                    .buttonSizing(.flexible).frame(width: 36, height: 36)
-                    // ⌘C reaches the panel's key monitor, which leaves selected text to the system copy.
-                    .hoverTip(KeyHint.panelCopy)
                 }
             }
             .padding(.trailing, PanelMetrics.contentInset)

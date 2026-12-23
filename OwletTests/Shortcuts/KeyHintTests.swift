@@ -7,7 +7,6 @@ import Testing
 struct KeyHintTests {
     @Test func printsCombinationsTheWayMenusDo() {
         #expect(KeyHint.panelReplace.keys == "⌘↩")
-        #expect(KeyHint.panelCopy.keys == "⌘C")
         #expect(KeyHint.panelCancel.keys == "Esc")
         #expect(KeyHint.delete.keys == "⌘⌫")
         // The tooltip is the action's name followed by its key. The name is translated, so this checks

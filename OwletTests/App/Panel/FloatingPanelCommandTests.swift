@@ -19,7 +19,7 @@ struct FloatingPanelCommandTests {
     }
 
     @Test func commandCCopies() {
-        #expect(FloatingPanel.command(for: event(8, .command)) == .copy)
+        #expect(FloatingPanel.command(for: event(8, .command)) == nil)
     }
 
     @Test func commandRRunsAgain() {

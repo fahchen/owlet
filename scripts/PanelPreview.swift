@@ -224,7 +224,7 @@ struct PreviewView: View {
                     }
                 default:
                     ExpandedPanel(
-                        model: PreviewFixtures.model, replace: nil, copy: { _ in },
+                        model: PreviewFixtures.model, replace: nil,
                         collection: PreviewFixtures.collection, openNotebook: {}, notice: nil, recover: { _ in },
                         retry: {}, cancel: {}, openSettings: {}, close: {},
                         lookupOrigin: PreviewFixtures.model.languages.map {

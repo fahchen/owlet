@@ -41,7 +41,6 @@ extension KeyHint {
     // The floating panel. `FloatingPanel.command(for:)` claims replace, copy, retry and Esc from its
     // own key monitor; Study is the learning button's shortcut.
     static let panelReplace = KeyHint(title: "Replace", key: .return, modifiers: .command)
-    static let panelCopy = KeyHint(title: "Copy Result", key: "c", modifiers: .command)
     static let panelRetry = KeyHint(title: "Try Again", key: "r", modifiers: .command)
     static let panelLearn = KeyHint(title: "Study / Back", key: "l", modifiers: .command)
     static let panelCancel = KeyHint(title: "Stop / Close", key: .escape, modifiers: [])
@@ -62,7 +61,7 @@ extension KeyHint {
 
     /// The Shortcuts page's groups, by where the keys work.
     static let groups: [(title: String, keys: [KeyHint])] = [
-        ("Panel", [panelReplace, panelCopy, panelRetry, panelLearn, panelCancel, lookUp]),
+        ("Panel", [panelReplace, panelRetry, panelLearn, panelCancel, lookUp]),
         ("Translate & Polish", [process, translateMode, polishMode, cancel, learn, copy]),
         ("Notebook and History", [previous, next, delete, copy, learn]),
     ]

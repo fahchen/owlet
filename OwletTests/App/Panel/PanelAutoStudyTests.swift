@@ -38,7 +38,7 @@ struct PanelAutoStudyTests {
             backing: .buffered, defer: false)
         window.contentView = NSHostingView(
             rootView: ExpandedPanel(
-                model: model, replace: nil, copy: { _ in }, collection: collection, openNotebook: nil,
+                model: model, replace: nil, collection: collection, openNotebook: nil,
                 notice: nil, recover: { _ in }, retry: {}, cancel: {}, openSettings: {}, close: {},
                 lookupOrigin: nil, learning: learning))
         window.orderFrontRegardless()

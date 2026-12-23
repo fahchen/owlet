@@ -454,19 +454,13 @@ final class PanelController {
         panel?.close()
     }
 
-    /// The panel's own keys, run from its event monitor: copy the result, write it back, run again,
+    /// The panel's own keys, run from its event monitor: write back the result, run again,
     /// or dismiss. Esc closes and cancels an in-flight request.
     func run(_ command: FloatingPanel.Command) {
         switch command {
         case .cancel:
             // Esc leaves the innermost layer first: an open toolbar or card, then the panel.
             if !lookups.close() { close() }
-        case .copy:
-            guard case .success = model.state else {
-                explainReceiving()
-                return
-            }
-            copyResult()
         case .retry:
             guard model.state != .loading, !model.input.isEmpty else { return }
             processCurrentText()
@@ -486,7 +480,7 @@ final class PanelController {
         }
     }
 
-    /// While a result is still arriving, replace and copy give the visible reason they must wait
+    /// While a result is still arriving, replace explains why the user must wait
     /// instead of failing silently (BDR-0017 §1). The note shows in whatever view is up and clears
     /// as soon as the answer finishes or a newer request starts.
     private func explainReceiving() {

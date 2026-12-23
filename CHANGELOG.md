@@ -4,6 +4,9 @@ User-visible changes to Owlet. Versions match `MARKETING_VERSION` in `project.ym
 
 ## Unreleased
 
+### Fixed
+- The floating panel reserves space beneath the translation so its action buttons no longer cover the last lines. The translation panel uses sharp scrolling edges, and copying from its regular result uses text selection.
+
 ### Added
 - Play the full source of a translation in the floating panel, main window or History. Click a source word in a translation result to highlight it and see its pronunciation and contextual meanings. Each meaning has a new bilingual example, and the card can speak the word.
 

@@ -612,7 +612,7 @@ struct PanelControllerTests {
         #expect(panel.model.state == .success("T:Hello"))
         var copied: String?
         panel.copy = { copied = $0 }
-        panel.run(.copy)
+        panel.copyResult()
         #expect(copied == "T:Hello")
         #expect(stub.closes == 1)
     }
@@ -805,7 +805,7 @@ struct PanelControllerTests {
         return (panel, stub)
     }
 
-    /// While a result is still arriving, a press on copy answers with the reason it must wait, and
+    /// While a result is still arriving, a press on replace answers with the reason it must wait, and
     /// only the finished result acts.
     @Test func aPressWhileReceivingGivesAReasonAndTheResultActs() async {
         let (panel, stub) = receivingPanel()
@@ -814,7 +814,7 @@ struct PanelControllerTests {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(panel.model.isReceiving)
-        panel.run(.copy)
+        panel.run(.replace)
         #expect(panel.notice == .receiving)
         #expect(panel.expanded)
         stub.release()
@@ -822,8 +822,7 @@ struct PanelControllerTests {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(panel.model.state == .success("T:Hello"))
-        // The note belongs to the wait: the finished result acts normally again.
-        panel.run(.copy)
-        #expect(panel.notice == nil)
+        // The note belongs to the wait and clears when the result arrives.
+        #expect(panel.inlineNotice == nil)
     }
 }
